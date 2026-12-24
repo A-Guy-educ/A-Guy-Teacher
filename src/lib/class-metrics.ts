@@ -1,14 +1,16 @@
 import type {
   ClassLesson,
   ClassProgressResponse,
+  ClassStudent,
   LessonProgress,
   QuestionProgress,
   SectionOutcome,
 } from '../types/class-progress'
 
 // Every question starts at 100. Wrong answers, hints, explanations and self-checking cost
-// points; an unsolved question scores 0. Weights live here so they can change without a
-// Web release.
+// points; an unsolved or unanswered question scores 0. A lesson's score averages all its
+// questions, so it builds up as the student works through the lesson. Weights live here so
+// they can change without a Web release.
 export const PENALTY = { mistake: 15, hint: 25, explanation: 25, selfCheck: 25 } as const
 
 export type Band = 'good' | 'mid' | 'bad'
@@ -20,6 +22,9 @@ export interface LessonStat {
   minutes: number
   sections: Record<SectionOutcome, number> & { total: number }
   inProgress: boolean
+  completed: boolean
+  /** Exercises done out of the lesson's; null when Web doesn't send exercise counts. */
+  exercises: { done: number; total: number } | null
 }
 
 const usedHelp = (q: QuestionProgress) =>
@@ -71,9 +76,12 @@ export function sectionOutcomes(lesson: LessonProgress): SectionOutcome[] {
   return lesson.sections?.map((s) => s.outcome) ?? lesson.questions.map(questionOutcome)
 }
 
-export function lessonStat(lesson: LessonProgress | undefined): LessonStat | null {
+export function lessonStat(
+  lesson: LessonProgress | undefined,
+  exerciseCount?: number,
+): LessonStat | null {
   if (!lesson || lesson.status === 'not_started') return null
-  const answered = lesson.questions.filter((q) => statusOf(q) !== 'unseen')
+  const answered = lesson.questions.some((q) => statusOf(q) !== 'unseen')
   const outcomes = sectionOutcomes(lesson)
   const count = (outcome: SectionOutcome) => outcomes.filter((o) => o === outcome).length
   const inProgress = lesson.status === 'in_progress'
@@ -83,7 +91,8 @@ export function lessonStat(lesson: LessonProgress | undefined): LessonStat | nul
   const counted = outcomes.length
 
   return {
-    score: answered.length ? average(answered.map(questionScore)) : null,
+    // Over every question: one not answered yet scores 0 rather than being left out.
+    score: answered ? average(lesson.questions.map(questionScore)) : null,
     independence: counted ? Math.round((count('alone') / counted) * 100) : 0,
     minutes: Math.round(lesson.minutes),
     sections: {
@@ -94,6 +103,11 @@ export function lessonStat(lesson: LessonProgress | undefined): LessonStat | nul
       total: outcomes.length,
     },
     inProgress,
+    completed: lesson.status === 'completed',
+    exercises:
+      exerciseCount && lesson.exercisesDone !== undefined
+        ? { done: Math.min(lesson.exercisesDone, exerciseCount), total: exerciseCount }
+        : null,
   }
 }
 
@@ -105,16 +119,30 @@ export function meanOf(stats: (LessonStat | null)[], key: 'score' | 'independenc
 
 export type NumberedLesson = ClassLesson & { number: number }
 
-/** Lessons at least one student started, keeping their position in the course as `number`. */
-export function activeLessons(progress: ClassProgressResponse): NumberedLesson[] {
+/**
+ * Lessons at least one student started, keeping their position in the course as `number`.
+ * `isShown` leaves out lessons the class hides: a student in two classes can have progress
+ * in a lesson only one of them hides.
+ */
+export function activeLessons(
+  progress: ClassProgressResponse,
+  isShown: (lessonId: string) => boolean = () => true,
+): NumberedLesson[] {
   return progress.lessons
     .map((lesson, i) => ({ ...lesson, number: i + 1 }))
-    .filter((lesson) =>
-      progress.students.some((s) => {
-        const status = s.lessons[lesson.id]?.status
-        return status !== undefined && status !== 'not_started'
-      }),
+    .filter(
+      (lesson) =>
+        isShown(lesson.id) &&
+        progress.students.some((s) => {
+          const status = s.lessons[lesson.id]?.status
+          return status !== undefined && status !== 'not_started'
+        }),
     )
+}
+
+/** How many of `lessonIds` the student completed. */
+export function completedCount(student: ClassStudent, lessonIds: readonly string[]): number {
+  return lessonIds.filter((id) => student.lessons[id]?.status === 'completed').length
 }
 
 export function band(value: number): Band {
