@@ -33,17 +33,32 @@ export const lessonProgressSchema = z.object({
   questions: z.array(questionProgressSchema),
   // Web's own classification of each lesson section. Older Web responses omit it.
   sections: z.array(z.object({ id: z.string().min(1), outcome: sectionOutcomeSchema })).optional(),
+  // Exercises with no answer section left skipped. Older Web responses omit it.
+  exercisesDone: z.number().int().nonnegative().optional(),
+})
+
+export const classChapterSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  // The number the student course page shows; skips chapters that hold no lessons.
+  number: z.number().int().positive(),
 })
 
 export const classProgressResponseSchema = z.object({
   class: z.object({ id: z.string().min(1), name: z.string().min(1) }),
+  // In course-page order: chapter order, then lesson order.
   lessons: z.array(
     z.object({
       id: z.string().min(1),
       title: z.string(),
       questionCount: z.number().int().nonnegative(),
+      // Exercises with at least one section to answer. Older Web responses omit it.
+      exerciseCount: z.number().int().nonnegative().optional(),
+      chapterId: z.string().min(1).nullable().optional(),
     }),
   ),
+  // Chapters holding `lessons`, in course order. Older Web responses omit it.
+  chapters: z.array(classChapterSchema).optional(),
   students: z.array(
     z.object({
       id: z.string().min(1),
@@ -63,5 +78,6 @@ export type QuestionProgress = z.infer<typeof questionProgressSchema>
 export type SectionOutcome = z.infer<typeof sectionOutcomeSchema>
 export type LessonProgress = z.infer<typeof lessonProgressSchema>
 export type ClassProgressResponse = z.infer<typeof classProgressResponseSchema>
+export type ClassChapter = z.infer<typeof classChapterSchema>
 export type ClassLesson = ClassProgressResponse['lessons'][number]
 export type ClassStudent = ClassProgressResponse['students'][number]

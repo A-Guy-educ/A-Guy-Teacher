@@ -2,7 +2,12 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 
-import { filterLessons, useLessonVisibility, type VisibilityFilter } from '../lib/lesson-visibility'
+import {
+  filterLessons,
+  groupByChapter,
+  type LessonVisibility,
+  type VisibilityFilter,
+} from '../lib/lesson-visibility'
 import type { ClassProgressResponse } from '../types/class-progress'
 
 type Locale = 'en' | 'he'
@@ -15,6 +20,7 @@ const COPY = {
     filter: { all: 'All', shown: 'Shown', hidden: 'Hidden' },
     search: 'Search lessons',
     lesson: 'Lesson',
+    chapter: 'Chapter',
     questions: (n: number) => (n === 1 ? '1 question' : `${n} questions`),
     shown: 'Shown to students',
     hidden: 'Hidden',
@@ -32,6 +38,7 @@ const COPY = {
     filter: { all: 'הכל', shown: 'מוצגים', hidden: 'מוסתרים' },
     search: 'חיפוש שיעור',
     lesson: 'שיעור',
+    chapter: 'פרק',
     questions: (n: number) => (n === 1 ? 'שאלה אחת' : `${n} שאלות`),
     shown: 'מוצג לתלמידים',
     hidden: 'מוסתר',
@@ -45,27 +52,30 @@ const COPY = {
 export function LessonsView({
   locale,
   progress,
+  visibility,
 }: {
   locale: Locale
   progress: ClassProgressResponse
+  // Owned by ClassDashboard so the progress view sees toggles made here.
+  visibility: LessonVisibility
 }) {
   const copy = COPY[locale]
+  // Web sends lessons in course-page order, so i + 1 is the number students see.
   const lessons = useMemo(
     () => progress.lessons.map((lesson, i) => ({ ...lesson, number: i + 1 })),
     [progress.lessons],
   )
-  const lessonIds = useMemo(() => lessons.map((l) => l.id), [lessons])
-  const { isShown, toggle, shownCount, failedLessonId } = useLessonVisibility(
-    progress.class.id,
-    lessonIds,
-    progress.hiddenLessonIds,
-  )
+  const { isShown, toggle, shownCount, failedLessonId } = visibility
   const titleOf = (l: (typeof lessons)[number]) => l.title || `${copy.lesson} ${l.number}`
   const failed = lessons.find((l) => l.id === failedLessonId)
 
   const [filter, setFilter] = useState<VisibilityFilter>('all')
   const [query, setQuery] = useState('')
-  const items = filterLessons(lessons, { filter, query }, isShown)
+  const groups = groupByChapter(lessons, progress.chapters)
+    .map((g) => ({ ...g, lessons: filterLessons(g.lessons, { filter, query }, isShown) }))
+    .filter((g) => g.lessons.length > 0)
+  // Lesson titles sit under chapter headings when there are any.
+  const Title = progress.chapters?.length ? 'h3' : 'h2'
 
   return (
     <section className="cd-lv">
@@ -110,37 +120,49 @@ export function LessonsView({
 
         {lessons.length === 0 ? (
           <p className="cd-lv-empty">{copy.noLessons}</p>
-        ) : items.length === 0 ? (
+        ) : groups.length === 0 ? (
           <p className="cd-lv-empty">{copy.empty}</p>
         ) : (
-          <ul className="cd-lv-list">
-            {items.map((l) => {
-              const on = isShown(l.id)
-              const title = titleOf(l)
-              return (
-                <li className="cd-lv-row" key={l.id}>
-                  <span className="cd-lv-num">{l.number}</span>
-                  <div className="cd-lv-main">
-                    <h2>{title}</h2>
-                    <span>{copy.questions(l.questionCount)}</span>
-                  </div>
-                  <div className="cd-lv-control">
-                    <span className={on ? 'cd-lv-status cd-lv-status--on' : 'cd-lv-status'}>
-                      {on ? copy.shown : copy.hidden}
-                    </span>
-                    <button
-                      aria-checked={on}
-                      aria-label={copy.toggle(title)}
-                      className="cd-switch"
-                      onClick={() => toggle(l.id)}
-                      role="switch"
-                      type="button"
-                    />
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+          groups.map((g) => (
+            <section className="cd-lv-group" key={g.chapter?.id ?? ''}>
+              {g.chapter ? (
+                <h2 className="cd-lv-chapter">
+                  <span>
+                    {copy.chapter} {g.chapter.number}
+                  </span>
+                  {g.chapter.title}
+                </h2>
+              ) : null}
+              <ul className="cd-lv-list">
+                {g.lessons.map((l) => {
+                  const on = isShown(l.id)
+                  const title = titleOf(l)
+                  return (
+                    <li className="cd-lv-row" key={l.id}>
+                      <span className="cd-lv-num">{l.number}</span>
+                      <div className="cd-lv-main">
+                        <Title>{title}</Title>
+                        <span>{copy.questions(l.questionCount)}</span>
+                      </div>
+                      <div className="cd-lv-control">
+                        <span className={on ? 'cd-lv-status cd-lv-status--on' : 'cd-lv-status'}>
+                          {on ? copy.shown : copy.hidden}
+                        </span>
+                        <button
+                          aria-checked={on}
+                          aria-label={copy.toggle(title)}
+                          className="cd-switch"
+                          onClick={() => toggle(l.id)}
+                          role="switch"
+                          type="button"
+                        />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))
         )}
       </div>
     </section>

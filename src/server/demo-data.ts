@@ -15,14 +15,10 @@ const CLASSES = [
     name: "י'3 מתקדם",
     seed: 11,
     skill: 0.78,
-    lessons: [
-      'הזזה אנכית',
-      'הזזה אופקית',
-      'שילוב הזזות',
-      'מתיחה וכיווץ',
-      'שיקוף',
-      'טרנספורמציות משולבות',
-      'תרגול מסכם',
+    chapters: [
+      { title: 'הזזות', lessons: ['הזזה אנכית', 'הזזה אופקית', 'שילוב הזזות'] },
+      { title: 'מתיחה ושיקוף', lessons: ['מתיחה וכיווץ', 'שיקוף'] },
+      { title: 'סיכום', lessons: ['טרנספורמציות משולבות', 'תרגול מסכם'] },
     ],
     names: [
       'דנה',
@@ -56,14 +52,12 @@ const CLASSES = [
     name: "י'5 מתקדם",
     seed: 47,
     skill: 0.84,
-    lessons: [
-      'פרבולה בסיסית',
-      'סימטריה',
-      'קודקוד',
-      'נקודות חיתוך',
-      'תחומי עלייה וירידה',
-      'תחומי חיוביות',
-      'אי-שוויון ריבועי',
+    chapters: [
+      { title: 'הפרבולה', lessons: ['פרבולה בסיסית', 'סימטריה', 'קודקוד'] },
+      { title: 'חקירת פרבולה', lessons: ['נקודות חיתוך', 'תחומי עלייה וירידה', 'תחומי חיוביות'] },
+      // Empty, like a chapter whose lessons aren't published: it still takes a number.
+      { title: 'שאלות מילוליות', lessons: [] },
+      { title: 'אי-שוויונות', lessons: ['אי-שוויון ריבועי'] },
     ],
     names: [
       'ליאור',
@@ -93,14 +87,9 @@ const CLASSES = [
     name: "י'2 רגיל",
     seed: 83,
     skill: 0.64,
-    lessons: [
-      'מערכת צירים',
-      'גרף של ישר',
-      'שיפוע',
-      'משוואת ישר',
-      'ישרים מקבילים',
-      'ישרים מאונכים',
-      'חיתוך ישרים',
+    chapters: [
+      { title: 'הישר', lessons: ['מערכת צירים', 'גרף של ישר', 'שיפוע', 'משוואת ישר'] },
+      { title: 'ישרים במישור', lessons: ['ישרים מקבילים', 'ישרים מאונכים', 'חיתוך ישרים'] },
     ],
     names: [
       'אורי',
@@ -130,6 +119,8 @@ const CLASSES = [
 ]
 
 const QUESTION_COUNTS = [10, 8, 12, 10, 9, 11, 10]
+// Each exercise holds a run of consecutive questions.
+const EXERCISE_COUNTS = [4, 3, 5, 4, 3, 4, 4]
 
 export function isDemoDataEnabled(): boolean {
   return process.env.TEACHER_DEMO_DATA === '1'
@@ -148,11 +139,21 @@ export function demoClassProgress(classId: string): ClassProgressResponse | null
   let seed = c.seed
   const random = () => (seed = (seed * 9301 + 49297) % 233280) / 233280
   const last = QUESTION_COUNTS.length - 1
-  const lessons = c.lessons.map((title, j) => ({
-    id: `${c.id}-l${j + 1}`,
-    title,
-    questionCount: QUESTION_COUNTS[j],
+  const chapters = c.chapters.map((chapter, k) => ({
+    id: `${c.id}-c${k + 1}`,
+    title: chapter.title,
+    number: k + 1,
+    lessons: chapter.lessons,
   }))
+  const lessons = chapters
+    .flatMap((chapter) => chapter.lessons.map((title) => ({ title, chapterId: chapter.id })))
+    .map((lesson, j) => ({
+      id: `${c.id}-l${j + 1}`,
+      title: lesson.title,
+      questionCount: QUESTION_COUNTS[j],
+      exerciseCount: EXERCISE_COUNTS[j],
+      chapterId: lesson.chapterId,
+    }))
 
   const students = c.names.map((name, i) => {
     const ability = Math.max(0.2, Math.min(0.97, c.skill + (random() * 0.5 - 0.25)))
@@ -197,15 +198,30 @@ export function demoClassProgress(classId: string): ClassProgressResponse | null
         }
       })
 
+      // An exercise is done once the student reached all of its questions.
+      const exercises = EXERCISE_COUNTS[j]
+      const exercisesDone = Array.from({ length: exercises }).filter(
+        (_, e) => Math.ceil(((e + 1) * n) / exercises) <= reach,
+      ).length
+
       progress[lessons[j].id] = {
-        status: partial ? 'in_progress' : 'completed',
+        status: exercisesDone === exercises ? 'completed' : 'in_progress',
         minutes: Math.round(minutes),
         questions,
+        exercisesDone,
       }
     })
 
     return { id: `${c.id}-s${i + 1}`, name, lessons: progress }
   })
 
-  return { class: { id: c.id, name: c.name }, lessons, students }
+  return {
+    class: { id: c.id, name: c.name },
+    lessons,
+    // Like Web, only chapters that hold lessons, keeping their course-wide number.
+    chapters: chapters
+      .filter((chapter) => chapter.lessons.length > 0)
+      .map(({ id, title, number }) => ({ id, title, number })),
+    students,
+  }
 }

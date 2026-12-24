@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   activeLessons,
   band,
+  completedCount,
   lessonStat,
   meanOf,
   PENALTY,
@@ -13,6 +14,7 @@ import {
   type LessonStat,
   type NumberedLesson,
 } from '../lib/class-metrics'
+import { useLessonVisibility } from '../lib/lesson-visibility'
 import { LessonsView } from './lessons-view'
 import type { ClassProgressResponse, ClassStudent, TeacherClass } from '../types/class-progress'
 
@@ -41,6 +43,8 @@ const COPY = {
     score: 'Score',
     independence: 'Independence',
     average: 'average',
+    lessonsDone: 'Lessons done',
+    ofOpen: 'of open lessons',
     lesson: 'Lesson',
     prev: 'Previous lesson',
     next: 'Next lesson',
@@ -48,6 +52,9 @@ const COPY = {
     soFar: 'so far',
     notStarted: 'Not started',
     inProgress: 'In progress',
+    completed: 'Completed',
+    progress: 'Progress',
+    exercisesDone: (done: number, total: number) => `${done} of ${total} exercises done`,
     classAverage: 'Class average',
     started: 'started',
     time: 'Time',
@@ -69,14 +76,17 @@ const COPY = {
     notStartedLesson: 'Has not started this lesson yet',
     allLessons: 'All lessons',
     close: 'Close',
-    scoreNote: `The small number is the question's score: 100, minus ${PENALTY.mistake} per mistake and ${PENALTY.hint} per hint, explanation or self-check`,
+    scoreNote: `The small number is the question's score: 100, minus ${PENALTY.mistake} per mistake and ${PENALTY.hint} per hint, explanation or self-check. The lesson score averages every question, and a question not answered yet counts 0`,
     legendCell: 'Cell colour:',
     legendGood: '80 and up',
     legendMid: '60 to 79',
     legendBad: 'Below 60',
+    legendPartial: 'In progress: exercises done out of all (2/5)',
     unnamed: 'No name',
     noLessons: 'This class has no published lessons yet.',
     noActivity: 'No student in this class has started a lesson yet.',
+    allHidden:
+      'Every lesson students have started is hidden from this class. Show lessons in the Lessons view to see their progress here.',
   },
   he: {
     title: 'תמונת הכיתה',
@@ -96,6 +106,8 @@ const COPY = {
     score: 'ציון',
     independence: 'עצמאות',
     average: 'ממוצע',
+    lessonsDone: 'שיעורים שהושלמו',
+    ofOpen: 'מתוך הפתוחים',
     lesson: 'שיעור',
     prev: 'שיעור קודם',
     next: 'שיעור הבא',
@@ -103,6 +115,9 @@ const COPY = {
     soFar: 'עד עכשיו',
     notStarted: 'לא התחיל',
     inProgress: 'באמצע',
+    completed: 'הושלם',
+    progress: 'התקדמות',
+    exercisesDone: (done: number, total: number) => `${done} מתוך ${total} תרגילים`,
     classAverage: 'ממוצע הכיתה',
     started: 'התחילו',
     time: 'זמן',
@@ -124,14 +139,17 @@ const COPY = {
     notStartedLesson: 'עוד לא התחיל את השיעור',
     allLessons: 'כל השיעורים',
     close: 'סגירה',
-    scoreNote: `המספר הקטן הוא הניקוד של השאלה: 100, פחות ${PENALTY.mistake} על כל טעות ו-${PENALTY.hint} על כל רמז, הסבר או בדיקה עצמית`,
+    scoreNote: `המספר הקטן הוא הניקוד של השאלה: 100, פחות ${PENALTY.mistake} על כל טעות ו-${PENALTY.hint} על כל רמז, הסבר או בדיקה עצמית. ציון השיעור הוא ממוצע כל השאלות, ושאלה שעוד לא נענתה נחשבת 0`,
     legendCell: 'צבע המשבצת:',
     legendGood: '80 ומעלה',
     legendMid: '60 עד 79',
     legendBad: 'מתחת ל-60',
+    legendPartial: 'באמצע: כמה תרגילים מתוך כמה (2/5)',
     unnamed: 'ללא שם',
     noLessons: 'לכיתה הזו עוד אין שיעורים שפורסמו.',
     noActivity: 'אף תלמיד בכיתה עוד לא התחיל שיעור.',
+    allHidden:
+      'כל השיעורים שתלמידים התחילו מוסתרים מהכיתה. אפשר להציג אותם בתצוגת השיעורים כדי לראות כאן את ההתקדמות.',
   },
 } as const
 
@@ -150,6 +168,18 @@ const Chevron = () => (
   </svg>
 )
 
+/** The cell's corner badge: ✓ once completed, otherwise exercises done out of the lesson's. */
+function badgeOf(x: LessonStat, copy: Copy) {
+  if (x.completed) return '✓'
+  return x.exercises ? `${x.exercises.done}/${x.exercises.total}` : copy.inProgress
+}
+
+/** The badge in words, for the tooltip and screen readers. */
+function progressText(x: LessonStat, copy: Copy) {
+  if (x.completed) return copy.completed
+  return x.exercises ? copy.exercisesDone(x.exercises.done, x.exercises.total) : copy.inProgress
+}
+
 export function ClassDashboard({
   classes,
   demo,
@@ -162,8 +192,15 @@ export function ClassDashboard({
   progress: ClassProgressResponse
 }) {
   const copy = COPY[locale]
-  // Lessons nobody in the class has opened stay out of the table.
-  const lessons = useMemo(() => activeLessons(progress), [progress])
+  // Shared by both views: LessonsView unmounts on a view switch, and the table must
+  // follow the teacher's latest toggles, not the hidden ids the page loaded with.
+  const lessonIds = useMemo(() => progress.lessons.map((l) => l.id), [progress.lessons])
+  const visibility = useLessonVisibility(progress.class.id, lessonIds, progress.hiddenLessonIds)
+  const { isShown } = visibility
+  // Every lesson students of this class can see, started or not.
+  const openIds = useMemo(() => lessonIds.filter(isShown), [lessonIds, isShown])
+  // Lessons nobody in the class has opened, and lessons the class hides, stay out of the table.
+  const lessons = useMemo(() => activeLessons(progress, isShown), [progress, isShown])
   const students = useMemo(
     () => progress.students.map((s) => (s.name ? s : { ...s, name: copy.unnamed })),
     [progress.students, copy.unnamed],
@@ -173,8 +210,11 @@ export function ClassDashboard({
   const [view, setView] = useState<View>('progress')
   const [sort, setSort] = useState<SortKey>('name')
   const [offset, setOffset] = useState(lastStart)
-  const [selected, setSelected] = useState<{ studentId: string; lessonIndex: number | null }>()
+  // By lesson id, so hiding a lesson doesn't move the selection onto its neighbour.
+  const [selected, setSelected] = useState<{ studentId: string; lessonId: string | null }>()
   const [tip, setTip] = useState<Tip>()
+  // Hiding lessons can shorten the table below the page the teacher was on.
+  const start = Math.min(offset, lastStart)
 
   useEffect(() => {
     const hideTip = () => setTip(undefined)
@@ -191,17 +231,26 @@ export function ClassDashboard({
     }
   }, [])
 
-  const shown = lessons.slice(offset, offset + WINDOW).map((_, i) => offset + i)
+  const shown = lessons.slice(start, start + WINDOW).map((_, i) => start + i)
   const lastShown = shown[shown.length - 1]
 
   // stats[studentId][lessonIndex]
   const stats = useMemo(
-    () => new Map(students.map((s) => [s.id, lessons.map((l) => lessonStat(s.lessons[l.id]))])),
+    () =>
+      new Map(
+        students.map((s) => [
+          s.id,
+          lessons.map((l) => lessonStat(s.lessons[l.id], l.exerciseCount)),
+        ]),
+      ),
     [students, lessons],
   )
-  // Averages cover every lesson, not just the ones paged into view.
+  // Averages cover every lesson in the table, not just the ones paged into view.
   const avgOf = (s: ClassStudent) => meanOf(stats.get(s.id)!, 'score')
   const indOf = (s: ClassStudent) => meanOf(stats.get(s.id)!, 'independence')
+  const doneOf = (s: ClassStudent) => completedCount(s, openIds)
+  // Older Web sends no exercise counts; the legend then keeps the plain "in progress" text.
+  const hasExercises = lessons.some((l) => l.exerciseCount)
 
   const sorted = [...students].sort((a, b) => {
     const last = (s: ClassStudent) => stats.get(s.id)![lastShown]?.score
@@ -220,6 +269,7 @@ export function ClassDashboard({
   })
 
   const selectedStudent = students.find((s) => s.id === selected?.studentId)
+  const selectedIndex = lessons.findIndex((l) => l.id === selected?.lessonId)
 
   function showTip(student: ClassStudent, lessonIndex: number, el: HTMLElement) {
     const rect = el.getBoundingClientRect()
@@ -249,7 +299,10 @@ export function ClassDashboard({
               aria-pressed={view === key}
               className="cd-view"
               key={key}
-              onClick={() => setView(key)}
+              onClick={() => {
+                setTip(undefined)
+                setView(key)
+              }}
               type="button"
             >
               {copy.views[key]}
@@ -288,7 +341,7 @@ export function ClassDashboard({
     return (
       <div className="cd-page">
         {top}
-        <LessonsView locale={locale} progress={progress} />
+        <LessonsView locale={locale} progress={progress} visibility={visibility} />
       </div>
     )
   }
@@ -298,7 +351,11 @@ export function ClassDashboard({
       <div className="cd-page">
         {top}
         <p className="cd-hint">
-          {progress.lessons.length === 0 ? copy.noLessons : copy.noActivity}
+          {progress.lessons.length === 0
+            ? copy.noLessons
+            : activeLessons(progress).length === 0
+              ? copy.noActivity
+              : copy.allHidden}
         </p>
       </div>
     )
@@ -317,6 +374,7 @@ export function ClassDashboard({
               <col className="cd-col-student" />
               <col className="cd-col-avg" />
               <col className="cd-col-avg" />
+              <col className="cd-col-done" />
               {shown.map((j) => (
                 <col key={lessons[j].id} />
               ))}
@@ -332,6 +390,10 @@ export function ClassDashboard({
                   <b>{copy.independence}</b>
                   {copy.average}
                 </th>
+                <th scope="col">
+                  <b>{copy.lessonsDone}</b>
+                  {copy.ofOpen}
+                </th>
                 {shown.map((j, idx) => (
                   <th scope="col" key={lessons[j].id}>
                     <div className="cd-lh">
@@ -339,8 +401,8 @@ export function ClassDashboard({
                         <button
                           aria-label={copy.prev}
                           className="cd-nav"
-                          disabled={offset === 0}
-                          onClick={() => setOffset((o) => Math.max(0, o - 1))}
+                          disabled={start === 0}
+                          onClick={() => setOffset(Math.max(0, start - 1))}
                           title={copy.prev}
                           type="button"
                         >
@@ -357,8 +419,8 @@ export function ClassDashboard({
                         <button
                           aria-label={copy.next}
                           className="cd-nav cd-nav--next"
-                          disabled={offset >= lastStart}
-                          onClick={() => setOffset((o) => Math.min(lastStart, o + 1))}
+                          disabled={start >= lastStart}
+                          onClick={() => setOffset(Math.min(lastStart, start + 1))}
                           title={copy.next}
                           type="button"
                         >
@@ -381,9 +443,9 @@ export function ClassDashboard({
                         className="cd-name"
                         onClick={() =>
                           setSelected(
-                            selected?.studentId === s.id && selected.lessonIndex === null
+                            selected?.studentId === s.id && selected.lessonId === null
                               ? undefined
-                              : { studentId: s.id, lessonIndex: null },
+                              : { studentId: s.id, lessonId: null },
                           )
                         }
                         type="button"
@@ -400,10 +462,15 @@ export function ClassDashboard({
                     <td>
                       <span className="cd-avg cd-avg--ind">{ind === null ? '-' : `${ind}%`}</span>
                     </td>
+                    <td>
+                      <span className="cd-avg cd-avg--ind">
+                        {doneOf(s)}/{openIds.length}
+                      </span>
+                    </td>
                     {shown.map((j) => {
                       const x = stats.get(s.id)![j]
                       const on =
-                        selected?.studentId === s.id && selected.lessonIndex === j
+                        selected?.studentId === s.id && selected.lessonId === lessons[j].id
                           ? ' cd-cell--on'
                           : ''
                       return (
@@ -411,19 +478,19 @@ export function ClassDashboard({
                           <button
                             aria-label={
                               x
-                                ? `${s.name}, ${copy.lesson} ${lessons[j].number}: ${copy.score} ${x.score ?? '-'}, ${copy.independence} ${x.independence}%, ${x.minutes} ${copy.minutes}`
+                                ? `${s.name}, ${copy.lesson} ${lessons[j].number}: ${progressText(x, copy)}, ${copy.score} ${x.score ?? '-'}, ${copy.independence} ${x.independence}%, ${x.minutes} ${copy.minutes}`
                                 : `${s.name}, ${copy.lesson} ${lessons[j].number}: ${copy.notStarted}`
                             }
                             className={
                               x
-                                ? `cd-cell${x.score === null ? '' : ` cd-cell--${band(x.score)}`}${x.inProgress ? ' cd-cell--partial' : ''}${on}`
+                                ? `cd-cell${x.score === null ? '' : ` cd-cell--${band(x.score)}`}${x.completed ? ' cd-cell--done' : ' cd-cell--partial'}${on}`
                                 : `cd-cell cd-cell--none${on}`
                             }
-                            data-partial={copy.inProgress}
+                            data-badge={x ? badgeOf(x, copy) : undefined}
                             onBlur={() => setTip(undefined)}
                             onClick={() => {
                               setTip(undefined)
-                              setSelected({ studentId: s.id, lessonIndex: j })
+                              setSelected({ studentId: s.id, lessonId: lessons[j].id })
                             }}
                             onFocus={(e) => showTip(s, j, e.currentTarget)}
                             onMouseEnter={(e) => showTip(s, j, e.currentTarget)}
@@ -456,7 +523,9 @@ export function ClassDashboard({
               <ClassFooter
                 avgOf={avgOf}
                 copy={copy}
+                doneOf={doneOf}
                 indOf={indOf}
+                open={openIds.length}
                 shown={shown}
                 stats={stats}
                 students={students}
@@ -468,7 +537,7 @@ export function ClassDashboard({
         {selectedStudent ? (
           <StudentPanel
             copy={copy}
-            lessonIndex={selected?.lessonIndex ?? null}
+            lessonIndex={selectedIndex < 0 ? null : selectedIndex}
             lessons={lessons}
             onClose={() => setSelected(undefined)}
             progress={progress}
@@ -494,7 +563,13 @@ export function ClassDashboard({
         </span>
         <span>
           <i className="cd-swatch cd-swatch--partial" />
-          {copy.inProgress}
+          {hasExercises ? copy.legendPartial : copy.inProgress}
+        </span>
+        <span>
+          <i aria-hidden="true" className="cd-swatch cd-swatch--done">
+            ✓
+          </i>
+          {copy.completed}
         </span>
         <span>
           <i className="cd-swatch cd-swatch--none" />
@@ -510,23 +585,30 @@ export function ClassDashboard({
 function ClassFooter({
   avgOf,
   copy,
+  doneOf,
   indOf,
+  open,
   shown,
   stats,
   students,
 }: {
   avgOf: (s: ClassStudent) => number | null
   copy: Copy
+  doneOf: (s: ClassStudent) => number
   indOf: (s: ClassStudent) => number | null
+  open: number
   shown: number[]
   stats: Map<string, (LessonStat | null)[]>
   students: ClassStudent[]
 }) {
   const avgs = students.map(avgOf).filter((v) => v !== null)
   const inds = students.map(indOf).filter((v) => v !== null)
-  const mean = (values: number[]) =>
-    values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0
+  const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+  const mean = (values: number[]) => (values.length ? Math.round(sum(values) / values.length) : 0)
   const classAvg = mean(avgs)
+  // One decimal: with a handful of lessons, rounding to whole lessons hides most differences.
+  const dones = students.map(doneOf)
+  const meanDone = dones.length ? Math.round((sum(dones) / dones.length) * 10) / 10 : 0
 
   return (
     <tr>
@@ -539,6 +621,11 @@ function ClassFooter({
       </td>
       <td>
         <b>{mean(inds)}%</b>
+      </td>
+      <td>
+        <b>
+          {meanDone}/{open}
+        </b>
       </td>
       {shown.map((j) => {
         const column = students.map((s) => stats.get(s.id)![j])
@@ -592,6 +679,7 @@ function CellTip({
           {lessons[tip.lessonIndex]?.title ? (
             <div className="cd-tip-sub">{lessons[tip.lessonIndex].title}</div>
           ) : null}
+          {row(copy.progress, x.completed ? `✓ ${copy.completed}` : progressText(x, copy))}
           {row(copy.score, x.score ?? '-')}
           {row(copy.independence, `${x.independence}%`)}
           {row(copy.time, `${x.minutes} ${copy.minutes}`)}

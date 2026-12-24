@@ -1,10 +1,38 @@
 import { useCallback, useRef, useState } from 'react'
 
+import type { ClassChapter } from '../types/class-progress'
+
 // Which lessons of a class's course students can see. Teacher keeps the hidden lesson ids,
 // so every lesson is shown until the teacher hides it. Web stores them per class and stops
 // showing hidden lessons to students; Teacher saves through its own route, never Web directly.
 
 export type VisibilityFilter = 'all' | 'shown' | 'hidden'
+
+export interface ChapterGroup<T> {
+  /** Null for lessons outside any known chapter, and for the flat list older Web gets. */
+  chapter: ClassChapter | null
+  lessons: T[]
+}
+
+/**
+ * Lessons under their chapters, in chapter order. Lessons whose chapter isn't listed come
+ * last, without a header. Without chapters it is one flat group.
+ */
+export function groupByChapter<T extends { chapterId?: string | null }>(
+  lessons: readonly T[],
+  chapters: readonly ClassChapter[] | undefined,
+): ChapterGroup<T>[] {
+  if (!chapters?.length) return [{ chapter: null, lessons: [...lessons] }]
+  const known = new Set(chapters.map((c) => c.id))
+  const rest = lessons.filter((l) => !l.chapterId || !known.has(l.chapterId))
+  return [
+    ...chapters.map((chapter) => ({
+      chapter,
+      lessons: lessons.filter((l) => l.chapterId === chapter.id),
+    })),
+    ...(rest.length ? [{ chapter: null, lessons: rest }] : []),
+  ]
+}
 
 export type SaveLessonHidden = (classId: string, lessonId: string, hidden: boolean) => Promise<void>
 
@@ -119,3 +147,5 @@ export function useLessonVisibility(
     failedLessonId: current.failedLessonId,
   }
 }
+
+export type LessonVisibility = ReturnType<typeof useLessonVisibility>

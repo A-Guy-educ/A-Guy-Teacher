@@ -324,6 +324,10 @@ button {
   width: 7rem;
 }
 
+.cd-col-done {
+  width: 8.5rem;
+}
+
 .cd-tablebox th {
   padding: 0.6rem 0.5rem;
   border-bottom: 1px solid var(--cd-line);
@@ -559,8 +563,9 @@ button {
   border-style: dashed;
 }
 
-.cd-cell--partial::after {
-  content: attr(data-partial);
+.cd-cell--partial::after,
+.cd-cell--done::after {
+  content: attr(data-badge);
   position: absolute;
   top: -7px;
   inset-inline-end: 6px;
@@ -570,6 +575,13 @@ button {
   color: var(--cd-mid-ink);
   font-size: 0.625rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-cell--done::after {
+  color: var(--cd-ok-ink);
+  font-size: 0.75rem;
+  line-height: 1.1;
 }
 
 .cd-cell--none {
@@ -652,6 +664,15 @@ button {
 
 .cd-swatch--partial {
   border: 1.5px dashed var(--cd-mid);
+}
+
+.cd-swatch--done {
+  color: var(--cd-ok-ink);
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
 }
 
 .cd-swatch--none {
@@ -960,6 +981,31 @@ button {
   font-size: 0.9rem;
 }
 
+.cd-lv-group + .cd-lv-group {
+  border-top: 1px solid var(--cd-line);
+}
+
+.cd-lv-chapter {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  margin: 0;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--cd-line);
+  background: var(--cd-soft);
+  color: hsl(var(--foreground));
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.cd-lv-chapter span {
+  color: var(--cd-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .cd-lv-list {
   margin: 0;
   padding: 0;
@@ -996,7 +1042,7 @@ button {
   min-width: 0;
 }
 
-.cd-lv-main h2 {
+.cd-lv-main :is(h2, h3) {
   margin: 0 0 0.15rem;
   font-size: 1rem;
   overflow-wrap: anywhere;

@@ -3,13 +3,17 @@ import { describe, expect, it } from 'vitest'
 import {
   activeLessons,
   band,
+  completedCount,
   lessonStat,
   meanOf,
   questionKind,
   questionOutcome,
   questionScore,
 } from '../src/lib/class-metrics'
-import { classProgressResponseSchema } from '../src/types/class-progress'
+import {
+  classProgressResponseSchema,
+  type ClassProgressResponse,
+} from '../src/types/class-progress'
 
 const q = (
   status: 'unseen' | 'solved' | 'unsolved',
@@ -54,16 +58,42 @@ describe('class metrics', () => {
 
   const questions = [q('solved'), q('solved', 2), q('unsolved', 1), q('solved', 0, 1), q('unseen')]
 
-  it('scores answered questions and counts independence over every section', () => {
+  it('scores every question, unanswered as 0, and counts independence over every section', () => {
     const stat = lessonStat({ status: 'completed', minutes: 12.4, questions })
 
     expect(stat).toMatchObject({
-      score: 61, // (100 + 70 + 0 + 75) / 4
+      score: 49, // (100 + 70 + 0 + 75 + 0) / 5
       independence: 20, // 1 alone of 5 sections, skipped ones included
       minutes: 12,
       sections: { alone: 1, 'with-help': 2, wrong: 1, skipped: 1, total: 5 },
       inProgress: false,
+      completed: true,
     })
+  })
+
+  it('builds the score up over the lesson instead of averaging only answered questions', () => {
+    // The reported case: one question answered right out of ten used to score 100.
+    const lesson = [q('solved'), ...Array.from({ length: 9 }, () => q('unseen'))]
+    expect(lessonStat({ status: 'in_progress', minutes: 1, questions: lesson })?.score).toBe(10)
+
+    const done = [q('solved'), q('solved', 1), q('solved', 0, 1), q('unsolved', 2)]
+    // Graded penalties still apply: (100 + 85 + 75 + 0) / 4
+    expect(lessonStat({ status: 'completed', minutes: 1, questions: done })?.score).toBe(65)
+  })
+
+  it('reports exercises done out of the lesson, or nothing when Web sends no counts', () => {
+    const lesson = { status: 'in_progress' as const, minutes: 1, questions, exercisesDone: 2 }
+
+    expect(lessonStat(lesson, 5)).toMatchObject({
+      inProgress: true,
+      completed: false,
+      exercises: { done: 2, total: 5 },
+    })
+    expect(lessonStat(lesson)?.exercises).toBeNull()
+    expect(lessonStat(lesson, 0)?.exercises).toBeNull()
+    const olderWeb = { status: 'in_progress' as const, minutes: 1, questions }
+    expect(lessonStat(olderWeb, 5)?.exercises).toBeNull()
+    expect(lessonStat({ ...lesson, exercisesDone: 9 }, 5)?.exercises).toEqual({ done: 5, total: 5 })
   })
 
   it('counts skipped sections even when the lesson is marked in progress', () => {
@@ -92,7 +122,7 @@ describe('class metrics', () => {
     })
     expect(stat?.independence).toBe(50)
     expect(stat?.sections).toEqual({ alone: 2, 'with-help': 1, wrong: 0, skipped: 1, total: 4 })
-    expect(stat?.score).toBe(61) // the score still comes from the questions
+    expect(stat?.score).toBe(49) // the score still comes from the questions
   })
 
   it('treats a missing or unstarted lesson as not started', () => {
@@ -113,7 +143,7 @@ describe('class metrics', () => {
       minutes: 5,
       questions: [selfChecked, selfChecked, q('unseen')],
     })
-    expect(stat).toMatchObject({ score: 75, independence: 0 })
+    expect(stat).toMatchObject({ score: 50, independence: 0 }) // (75 + 75 + 0) / 3
   })
 
   it('has no score for a started lesson with nothing answered', () => {
@@ -154,23 +184,65 @@ describe('class metrics', () => {
     ).toThrow()
   })
 
+  const lesson = (status: 'not_started' | 'in_progress' | 'completed') => ({
+    status,
+    minutes: 1,
+    questions: [],
+  })
+  const progress: ClassProgressResponse = {
+    class: { id: 'c', name: 'C' },
+    lessons: ['a', 'b', 'c', 'd'].map((id) => ({ id, title: id, questionCount: 1 })),
+    students: [
+      { id: 's1', name: 'One', lessons: { a: lesson('not_started'), c: lesson('in_progress') } },
+      { id: 's2', name: 'Two', lessons: { c: lesson('completed'), d: lesson('completed') } },
+    ],
+  }
+
   it('keeps only lessons some student started, numbered by course position', () => {
-    const lesson = (status: 'not_started' | 'in_progress' | 'completed') => ({
-      status,
-      minutes: 1,
-      questions: [],
-    })
-    const lessons = activeLessons({
-      class: { id: 'c', name: 'C' },
-      lessons: ['a', 'b', 'c', 'd'].map((id) => ({ id, title: id, questionCount: 1 })),
-      students: [
-        { id: 's1', name: 'One', lessons: { a: lesson('not_started'), c: lesson('in_progress') } },
-        { id: 's2', name: 'Two', lessons: { d: lesson('completed') } },
-      ],
-    })
-    expect(lessons.map((l) => [l.id, l.number])).toEqual([
+    expect(activeLessons(progress).map((l) => [l.id, l.number])).toEqual([
       ['c', 3],
       ['d', 4],
     ])
+  })
+
+  it('leaves out lessons the class hides, even ones students have progress in', () => {
+    expect(activeLessons(progress, (id) => id !== 'c').map((l) => [l.id, l.number])).toEqual([
+      ['d', 4],
+    ])
+  })
+
+  it('counts the lessons a student completed among the given ones', () => {
+    const [one, two] = progress.students
+    expect(completedCount(one, ['a', 'b', 'c', 'd'])).toBe(0)
+    expect(completedCount(two, ['a', 'b', 'c', 'd'])).toBe(2)
+    expect(completedCount(two, ['a', 'b', 'd'])).toBe(1)
+  })
+
+  it('parses the exercise and chapter fields, and responses without them', () => {
+    const parsed = classProgressResponseSchema.parse({
+      ...progress,
+      lessons: [{ id: 'a', title: 'A', questionCount: 2, exerciseCount: 1, chapterId: 'ch1' }],
+      chapters: [{ id: 'ch1', title: 'Roots', number: 3 }],
+      students: [
+        {
+          id: 's1',
+          name: 'One',
+          lessons: { a: { ...lesson('completed'), exercisesDone: 1 } },
+        },
+      ],
+    })
+    expect(parsed.lessons[0]).toMatchObject({ exerciseCount: 1, chapterId: 'ch1' })
+    expect(parsed.chapters).toEqual([{ id: 'ch1', title: 'Roots', number: 3 }])
+    expect(parsed.students[0].lessons.a.exercisesDone).toBe(1)
+
+    const older = classProgressResponseSchema.parse(progress)
+    expect(older.chapters).toBeUndefined()
+    expect(older.lessons[0].exerciseCount).toBeUndefined()
+    expect(
+      classProgressResponseSchema.parse({
+        ...progress,
+        lessons: [{ id: 'a', title: 'A', questionCount: 2, chapterId: null }],
+      }).lessons[0].chapterId,
+    ).toBeNull()
   })
 })
