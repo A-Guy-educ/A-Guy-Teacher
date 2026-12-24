@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { countShown, filterLessons, toggleHidden } from '../src/lib/lesson-visibility'
+import {
+  countShown,
+  filterLessons,
+  groupByChapter,
+  toggleHidden,
+  type ChapterGroup,
+} from '../src/lib/lesson-visibility'
 import { classProgressResponseSchema } from '../src/types/class-progress'
 
 const lessons = [
@@ -51,6 +57,39 @@ describe('lesson visibility', () => {
     expect(titles('shown', 'shift')).toEqual(['l1'])
     expect(titles('hidden', 'shift')).toEqual(['l2'])
     expect(titles('hidden', 'שיקוף')).toEqual([])
+  })
+
+  const chapters = [
+    { id: 'c1', title: 'Shifts', number: 1 },
+    // Chapter 2 holds no lessons, so Web leaves it out but keeps the course-page number.
+    { id: 'c3', title: 'Reflections', number: 3 },
+  ]
+  const inChapters = [
+    { id: 'l1', chapterId: 'c1' },
+    { id: 'l2', chapterId: 'c1' },
+    { id: 'l3', chapterId: 'c3' },
+    { id: 'l4', chapterId: null },
+  ]
+  const grouped = (groups: ChapterGroup<{ id: string }>[]) =>
+    groups.map((g) => [g.chapter?.number ?? null, g.lessons.map((l) => l.id)])
+
+  it('groups lessons under their chapters in chapter order, unknown chapters last', () => {
+    expect(grouped(groupByChapter(inChapters, chapters))).toEqual([
+      [1, ['l1', 'l2']],
+      [3, ['l3']],
+      [null, ['l4']],
+    ])
+    expect(grouped(groupByChapter(inChapters.slice(0, 3), chapters))).toEqual([
+      [1, ['l1', 'l2']],
+      [3, ['l3']],
+    ])
+  })
+
+  it('keeps one flat list when Web sends no chapters', () => {
+    expect(grouped(groupByChapter(inChapters, undefined))).toEqual([
+      [null, ['l1', 'l2', 'l3', 'l4']],
+    ])
+    expect(grouped(groupByChapter(inChapters, []))).toEqual([[null, ['l1', 'l2', 'l3', 'l4']]])
   })
 
   const progress = {
