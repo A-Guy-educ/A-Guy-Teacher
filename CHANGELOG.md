@@ -7,11 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- feat: exercise progress, cumulative score, chapters, hidden lessons and lessons done ([#39](https://github.com/A-Guy-educ/A-Guy-Teacher/pull/39)) — @aguyshayb
-## [v0.4.0] - 2026-11-24
+## v0.5.0 — 2026-12-24
 
-- promote: dev -> main (v0.4.0) ([#38](https://github.com/A-Guy-educ/A-Guy-Teacher/pull/38)) — @aguyshayb
-- chore: release v0.4.0 ([#37](https://github.com/A-Guy-educ/A-Guy-Teacher/pull/37)) — @aguyshayb
+### Features
+
+- feat: exercise progress, cumulative score, chapters, hidden lessons and lessons done ([#39](https://github.com/A-Guy-educ/A-Guy-Teacher/pull/39)) — @aguyshayb
+
 ## v0.4.0 — 2026-11-24
 
 ### Features
