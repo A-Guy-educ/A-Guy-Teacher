@@ -3,11 +3,16 @@ import 'server-only'
 import type {
   ClassProgressResponse,
   LessonProgress,
+  LessonType,
   TeacherClassesResponse,
 } from '../types/class-progress'
 
 // Fake classes for showing the dashboard before Web ships the class endpoints.
 // Enabled only by TEACHER_DEMO_DATA=1; the numbers come from a seeded RNG, like the design mockup.
+
+// A plain title is a learning lesson.
+const practice = (title: string) => ({ title, type: 'practice' as const })
+const exam = (title: string) => ({ title, type: 'exam' as const })
 
 const CLASSES = [
   {
@@ -16,9 +21,9 @@ const CLASSES = [
     seed: 11,
     skill: 0.78,
     chapters: [
-      { title: 'הזזות', lessons: ['הזזה אנכית', 'הזזה אופקית', 'שילוב הזזות'] },
+      { title: 'הזזות', lessons: ['הזזה אנכית', 'הזזה אופקית', practice('תרגול הזזות')] },
       { title: 'מתיחה ושיקוף', lessons: ['מתיחה וכיווץ', 'שיקוף'] },
-      { title: 'סיכום', lessons: ['טרנספורמציות משולבות', 'תרגול מסכם'] },
+      { title: 'סיכום', lessons: [practice('תרגול מסכם'), exam('בחינה על טרנספורמציות')] },
     ],
     names: [
       'דנה',
@@ -89,7 +94,7 @@ const CLASSES = [
     skill: 0.64,
     chapters: [
       { title: 'הישר', lessons: ['מערכת צירים', 'גרף של ישר', 'שיפוע', 'משוואת ישר'] },
-      { title: 'ישרים במישור', lessons: ['ישרים מקבילים', 'ישרים מאונכים', 'חיתוך ישרים'] },
+      { title: 'ישרים במישור', lessons: ['ישרים מקבילים', 'ישרים מאונכים', exam('בחינה על הישר')] },
     ],
     names: [
       'אורי',
@@ -146,13 +151,21 @@ export function demoClassProgress(classId: string): ClassProgressResponse | null
     lessons: chapter.lessons,
   }))
   const lessons = chapters
-    .flatMap((chapter) => chapter.lessons.map((title) => ({ title, chapterId: chapter.id })))
+    .flatMap((chapter) =>
+      chapter.lessons.map((lesson) => ({
+        ...(typeof lesson === 'string'
+          ? { title: lesson, type: 'learning' as LessonType }
+          : lesson),
+        chapterId: chapter.id,
+      })),
+    )
     .map((lesson, j) => ({
       id: `${c.id}-l${j + 1}`,
       title: lesson.title,
       questionCount: QUESTION_COUNTS[j],
       exerciseCount: EXERCISE_COUNTS[j],
       chapterId: lesson.chapterId,
+      type: lesson.type,
     }))
 
   const students = c.names.map((name, i) => {

@@ -18,9 +18,32 @@ const unseen = (id: string) => ({ ...solved(id), status: 'unseen' as const })
 const progress: ClassProgressResponse = {
   class: { id: 'c1', name: 'Class A' },
   lessons: [
-    { id: 'l1', title: 'Roots', questionCount: 2, exerciseCount: 2, chapterId: 'ch1' },
+    {
+      id: 'l1',
+      title: 'Roots',
+      questionCount: 2,
+      exerciseCount: 2,
+      chapterId: 'ch1',
+      type: 'learning',
+    },
     { id: 'l2', title: 'Powers', questionCount: 3, exerciseCount: 3, chapterId: 'ch1' },
+    {
+      id: 'p1',
+      title: 'Roots practice',
+      questionCount: 1,
+      exerciseCount: 1,
+      chapterId: 'ch1',
+      type: 'practice',
+    },
     { id: 'l3', title: 'Lines', questionCount: 1, exerciseCount: 1, chapterId: 'ch3' },
+    {
+      id: 'e1',
+      title: 'Final exam',
+      questionCount: 1,
+      exerciseCount: 1,
+      chapterId: 'ch3',
+      type: 'exam',
+    },
   ],
   chapters: [
     { id: 'ch1', title: 'Algebra', number: 1 },
@@ -45,6 +68,7 @@ const progress: ClassProgressResponse = {
         },
         // Progress from another class that doesn't hide this lesson.
         l3: { status: 'completed', minutes: 1, questions: [solved('a')], exercisesDone: 1 },
+        p1: { status: 'completed', minutes: 3, questions: [solved('a')], exercisesDone: 1 },
       },
     },
   ],
@@ -54,9 +78,9 @@ const progress: ClassProgressResponse = {
 const renderDashboard = () =>
   render(createElement(ClassDashboard, { classes: [], demo: false, locale: 'en', progress }))
 
-const lessonHeaders = () =>
+const lessonHeaders = (name = 'Lesson') =>
   screen.queryAllByRole('columnheader').flatMap((th) => {
-    const match = th.textContent?.match(/^Lesson (\d+)/)
+    const match = th.textContent?.match(new RegExp(`^${name} (\\d+)`))
     return match ? [Number(match[1])] : []
   })
 
@@ -94,6 +118,37 @@ describe('ClassDashboard', () => {
     expect(partial.className).toContain('cd-cell--partial')
     // Cumulative score: one of three questions answered right.
     expect(partial.textContent).toContain('33')
+  })
+
+  it('opens on learning lessons and numbers each tab from 1, like the course page', () => {
+    renderDashboard()
+
+    const learning = screen.getByRole('button', { name: 'Learning lessons' })
+    expect(learning.getAttribute('aria-pressed')).toBe('true')
+    // The practice lesson between Powers and Lines takes no learning number.
+    expect(lessonHeaders()).toEqual([1, 2])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice lessons' }))
+    expect(lessonHeaders('Practice')).toEqual([1])
+    // Lessons done counts this tab only.
+    expect(within(screen.getByRole('row', { name: /Dana/ })).getByText('1/1')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exams' }))
+    expect(screen.getByText('No student in this class has started a lesson yet.')).toBeTruthy()
+  })
+
+  it("lists only the tab's lessons in the Lessons view, under their chapters", () => {
+    renderDashboard()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lessons' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exams' }))
+
+    expect(screen.getByText('1 of 1 exams shown')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /Algebra/ })).toBeNull()
+    expect(screen.getByRole('heading', { name: /Chapter 3\s*Graphs/ })).toBeTruthy()
+    const exam = screen.getByRole('switch', { name: 'Show Final exam to students' }).closest('li')!
+    expect(within(exam).getByText('1')).toBeTruthy()
+    expect(screen.queryByRole('switch', { name: 'Show Lines to students' })).toBeNull()
   })
 
   it('keeps a toggle from the Lessons view after switching back to progress', () => {
