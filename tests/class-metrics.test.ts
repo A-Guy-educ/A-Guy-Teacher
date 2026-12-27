@@ -4,6 +4,7 @@ import {
   activeLessons,
   band,
   completedCount,
+  lessonsOfType,
   lessonStat,
   meanOf,
   questionKind,
@@ -13,6 +14,7 @@ import {
 import {
   classProgressResponseSchema,
   type ClassProgressResponse,
+  type LessonType,
 } from '../src/types/class-progress'
 
 const q = (
@@ -198,17 +200,40 @@ describe('class metrics', () => {
     ],
   }
 
-  it('keeps only lessons some student started, numbered by course position', () => {
-    expect(activeLessons(progress).map((l) => [l.id, l.number])).toEqual([
+  // Untyped, so every lesson is a learning lesson.
+  const learning = lessonsOfType(progress.lessons, 'learning')
+
+  it('numbers each course page tab from 1 in course order, untyped lessons as learning', () => {
+    const lessons = [
+      { id: 'a', title: 'A', questionCount: 1 },
+      { id: 'b', title: 'B', questionCount: 1, type: 'practice' as const },
+      { id: 'c', title: 'C', questionCount: 1, type: 'learning' as const },
+      { id: 'd', title: 'D', questionCount: 1, type: 'exam' as const },
+      { id: 'e', title: 'E', questionCount: 1, type: 'practice' as const },
+    ]
+    const tab = (type: LessonType) => lessonsOfType(lessons, type).map((l) => [l.id, l.number])
+    expect(tab('learning')).toEqual([
+      ['a', 1],
+      ['c', 2],
+    ])
+    expect(tab('practice')).toEqual([
+      ['b', 1],
+      ['e', 2],
+    ])
+    expect(tab('exam')).toEqual([['d', 1]])
+  })
+
+  it('keeps only lessons some student started, with their tab number', () => {
+    expect(activeLessons(learning, progress).map((l) => [l.id, l.number])).toEqual([
       ['c', 3],
       ['d', 4],
     ])
   })
 
   it('leaves out lessons the class hides, even ones students have progress in', () => {
-    expect(activeLessons(progress, (id) => id !== 'c').map((l) => [l.id, l.number])).toEqual([
-      ['d', 4],
-    ])
+    expect(
+      activeLessons(learning, progress, (id) => id !== 'c').map((l) => [l.id, l.number]),
+    ).toEqual([['d', 4]])
   })
 
   it('counts the lessons a student completed among the given ones', () => {
@@ -218,10 +243,19 @@ describe('class metrics', () => {
     expect(completedCount(two, ['a', 'b', 'd'])).toBe(1)
   })
 
-  it('parses the exercise and chapter fields, and responses without them', () => {
+  it('parses the exercise, chapter and type fields, and responses without them', () => {
     const parsed = classProgressResponseSchema.parse({
       ...progress,
-      lessons: [{ id: 'a', title: 'A', questionCount: 2, exerciseCount: 1, chapterId: 'ch1' }],
+      lessons: [
+        {
+          id: 'a',
+          title: 'A',
+          questionCount: 2,
+          exerciseCount: 1,
+          chapterId: 'ch1',
+          type: 'exam',
+        },
+      ],
       chapters: [{ id: 'ch1', title: 'Roots', number: 3 }],
       students: [
         {
@@ -231,13 +265,14 @@ describe('class metrics', () => {
         },
       ],
     })
-    expect(parsed.lessons[0]).toMatchObject({ exerciseCount: 1, chapterId: 'ch1' })
+    expect(parsed.lessons[0]).toMatchObject({ exerciseCount: 1, chapterId: 'ch1', type: 'exam' })
     expect(parsed.chapters).toEqual([{ id: 'ch1', title: 'Roots', number: 3 }])
     expect(parsed.students[0].lessons.a.exercisesDone).toBe(1)
 
     const older = classProgressResponseSchema.parse(progress)
     expect(older.chapters).toBeUndefined()
     expect(older.lessons[0].exerciseCount).toBeUndefined()
+    expect(older.lessons[0].type).toBeUndefined()
     expect(
       classProgressResponseSchema.parse({
         ...progress,

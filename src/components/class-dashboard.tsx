@@ -6,6 +6,7 @@ import {
   activeLessons,
   band,
   completedCount,
+  lessonsOfType,
   lessonStat,
   meanOf,
   PENALTY,
@@ -16,7 +17,13 @@ import {
 } from '../lib/class-metrics'
 import { useLessonVisibility } from '../lib/lesson-visibility'
 import { LessonsView } from './lessons-view'
-import type { ClassProgressResponse, ClassStudent, TeacherClass } from '../types/class-progress'
+import {
+  LESSON_TYPES,
+  type ClassProgressResponse,
+  type ClassStudent,
+  type LessonType,
+  type TeacherClass,
+} from '../types/class-progress'
 
 type Locale = 'en' | 'he'
 type SortKey = 'name' | 'high' | 'low' | 'independence' | 'last'
@@ -30,6 +37,8 @@ const COPY = {
     demo: 'Demo data',
     view: 'View',
     views: { progress: 'Class progress', lessons: 'Lessons' },
+    lessonType: 'Lesson type',
+    lessonTypes: { learning: 'Learning lessons', practice: 'Practice lessons', exam: 'Exams' },
     sortBy: 'Sort by',
     sort: {
       name: 'Name',
@@ -45,7 +54,7 @@ const COPY = {
     average: 'average',
     lessonsDone: 'Lessons done',
     ofOpen: 'of open lessons',
-    lesson: 'Lesson',
+    lessonNames: { learning: 'Lesson', practice: 'Practice', exam: 'Exam' },
     prev: 'Previous lesson',
     next: 'Next lesson',
     minutes: 'min',
@@ -83,7 +92,11 @@ const COPY = {
     legendBad: 'Below 60',
     legendPartial: 'In progress: exercises done out of all (2/5)',
     unnamed: 'No name',
-    noLessons: 'This class has no published lessons yet.',
+    noLessons: {
+      learning: 'This class has no published lessons yet.',
+      practice: 'This class has no published practice lessons yet.',
+      exam: 'This class has no published exams yet.',
+    },
     noActivity: 'No student in this class has started a lesson yet.',
     allHidden:
       'Every lesson students have started is hidden from this class. Show lessons in the Lessons view to see their progress here.',
@@ -93,6 +106,8 @@ const COPY = {
     demo: 'נתוני הדגמה',
     view: 'תצוגה',
     views: { progress: 'התקדמות הכיתה', lessons: 'שיעורים' },
+    lessonType: 'סוג השיעור',
+    lessonTypes: { learning: 'שיעורי לימוד', practice: 'שיעורי תרגול', exam: 'בחינות' },
     sortBy: 'מיון לפי',
     sort: {
       name: 'שם',
@@ -108,7 +123,7 @@ const COPY = {
     average: 'ממוצע',
     lessonsDone: 'שיעורים שהושלמו',
     ofOpen: 'מתוך הפתוחים',
-    lesson: 'שיעור',
+    lessonNames: { learning: 'שיעור', practice: 'תרגול', exam: 'בחינה' },
     prev: 'שיעור קודם',
     next: 'שיעור הבא',
     minutes: "דק'",
@@ -146,14 +161,24 @@ const COPY = {
     legendBad: 'מתחת ל-60',
     legendPartial: 'באמצע: כמה תרגילים מתוך כמה (2/5)',
     unnamed: 'ללא שם',
-    noLessons: 'לכיתה הזו עוד אין שיעורים שפורסמו.',
+    noLessons: {
+      learning: 'לכיתה הזו עוד אין שיעורים שפורסמו.',
+      practice: 'לכיתה הזו עוד אין שיעורי תרגול שפורסמו.',
+      exam: 'לכיתה הזו עוד אין בחינות שפורסמו.',
+    },
     noActivity: 'אף תלמיד בכיתה עוד לא התחיל שיעור.',
     allHidden:
       'כל השיעורים שתלמידים התחילו מוסתרים מהכיתה. אפשר להציג אותם בתצוגת השיעורים כדי לראות כאן את ההתקדמות.',
   },
 } as const
 
-type Copy = (typeof COPY)[Locale]
+/** One tab's copy: its lessons are called by their type ("Exam 2") and so is its empty state. */
+function copyFor(locale: Locale, type: LessonType) {
+  const { lessonNames, noLessons, ...copy } = COPY[locale]
+  return { ...copy, lesson: lessonNames[type], noLessons: noLessons[type] }
+}
+
+type Copy = ReturnType<typeof copyFor>
 
 interface Tip {
   student: ClassStudent
@@ -191,16 +216,22 @@ export function ClassDashboard({
   locale: Locale
   progress: ClassProgressResponse
 }) {
-  const copy = COPY[locale]
+  // Both views show one tab of the course page at a time, opening on learning lessons like Web.
+  const [type, setType] = useState<LessonType>('learning')
+  const copy = copyFor(locale, type)
+  const tabLessons = useMemo(() => lessonsOfType(progress.lessons, type), [progress.lessons, type])
+  const lessonIds = useMemo(() => tabLessons.map((l) => l.id), [tabLessons])
   // Shared by both views: LessonsView unmounts on a view switch, and the table must
   // follow the teacher's latest toggles, not the hidden ids the page loaded with.
-  const lessonIds = useMemo(() => progress.lessons.map((l) => l.id), [progress.lessons])
   const visibility = useLessonVisibility(progress.class.id, lessonIds, progress.hiddenLessonIds)
   const { isShown } = visibility
-  // Every lesson students of this class can see, started or not.
+  // Every lesson of the tab students of this class can see, started or not.
   const openIds = useMemo(() => lessonIds.filter(isShown), [lessonIds, isShown])
   // Lessons nobody in the class has opened, and lessons the class hides, stay out of the table.
-  const lessons = useMemo(() => activeLessons(progress, isShown), [progress, isShown])
+  const lessons = useMemo(
+    () => activeLessons(tabLessons, progress, isShown),
+    [tabLessons, progress, isShown],
+  )
   const students = useMemo(
     () => progress.students.map((s) => (s.name ? s : { ...s, name: copy.unnamed })),
     [progress.students, copy.unnamed],
@@ -334,6 +365,25 @@ export function ClassDashboard({
           ))}
         </nav>
       </div>
+
+      <div aria-label={copy.lessonType} className="cd-types" role="group">
+        {LESSON_TYPES.map((key) => (
+          <button
+            aria-pressed={type === key}
+            className="cd-type"
+            key={key}
+            onClick={() => {
+              setTip(undefined)
+              setType(key)
+              // Each tab opens on its latest lessons, as the table does on load.
+              setOffset(Infinity)
+            }}
+            type="button"
+          >
+            {copy.lessonTypes[key]}
+          </button>
+        ))}
+      </div>
     </>
   )
 
@@ -341,7 +391,13 @@ export function ClassDashboard({
     return (
       <div className="cd-page">
         {top}
-        <LessonsView locale={locale} progress={progress} visibility={visibility} />
+        <LessonsView
+          lessons={tabLessons}
+          locale={locale}
+          progress={progress}
+          type={type}
+          visibility={visibility}
+        />
       </div>
     )
   }
@@ -351,9 +407,9 @@ export function ClassDashboard({
       <div className="cd-page">
         {top}
         <p className="cd-hint">
-          {progress.lessons.length === 0
+          {tabLessons.length === 0
             ? copy.noLessons
-            : activeLessons(progress).length === 0
+            : activeLessons(tabLessons, progress).length === 0
               ? copy.noActivity
               : copy.allHidden}
         </p>

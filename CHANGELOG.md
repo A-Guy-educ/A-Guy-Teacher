@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- chore: release v0.5.0 ([#40](https://github.com/A-Guy-educ/A-Guy-Teacher/pull/40)) — @aguyshayb
+- chore: release v0.6.0 ([#43](https://github.com/A-Guy-educ/A-Guy-Teacher/pull/43)) — @aguyshayb
+## v0.6.0 — 2026-12-27
+
+### Features
+
+- feat: learning, practice and exam tabs numbered like the course page ([#42](https://github.com/A-Guy-educ/A-Guy-Teacher/pull/42)) — @aguyshayb
+
 ## v0.5.0 — 2026-12-24
 
 ### Features
