@@ -290,6 +290,34 @@ button {
   color: var(--cd-ok-ink);
 }
 
+/* The course page's lesson tabs, underlined so they don't read as a second view switch. */
+.cd-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--cd-line);
+}
+
+.cd-type {
+  height: 2.6rem;
+  margin-bottom: -1px;
+  padding-inline: 1rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-weight: 600;
+}
+
+.cd-type:hover {
+  color: hsl(var(--foreground));
+}
+
+.cd-type[aria-pressed='true'] {
+  border-bottom-color: var(--cd-accent);
+  color: hsl(var(--foreground));
+}
+
 .cd-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

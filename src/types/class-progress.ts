@@ -37,6 +37,10 @@ export const lessonProgressSchema = z.object({
   exercisesDone: z.number().int().nonnegative().optional(),
 })
 
+// The tabs of Web's course page. Each tab numbers its own lessons from 1, in course order.
+export const LESSON_TYPES = ['learning', 'practice', 'exam'] as const
+export const lessonTypeSchema = z.enum(LESSON_TYPES)
+
 export const classChapterSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
@@ -55,6 +59,8 @@ export const classProgressResponseSchema = z.object({
       // Exercises with at least one section to answer. Older Web responses omit it.
       exerciseCount: z.number().int().nonnegative().optional(),
       chapterId: z.string().min(1).nullable().optional(),
+      // Older Web responses omit it; like Web, an untyped lesson is a learning lesson.
+      type: lessonTypeSchema.optional(),
     }),
   ),
   // Chapters holding `lessons`, in course order. Older Web responses omit it.
@@ -79,5 +85,6 @@ export type SectionOutcome = z.infer<typeof sectionOutcomeSchema>
 export type LessonProgress = z.infer<typeof lessonProgressSchema>
 export type ClassProgressResponse = z.infer<typeof classProgressResponseSchema>
 export type ClassChapter = z.infer<typeof classChapterSchema>
+export type LessonType = z.infer<typeof lessonTypeSchema>
 export type ClassLesson = ClassProgressResponse['lessons'][number]
 export type ClassStudent = ClassProgressResponse['students'][number]

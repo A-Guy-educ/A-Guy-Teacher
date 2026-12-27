@@ -3,6 +3,7 @@ import type {
   ClassProgressResponse,
   ClassStudent,
   LessonProgress,
+  LessonType,
   QuestionProgress,
   SectionOutcome,
 } from '../types/class-progress'
@@ -120,24 +121,33 @@ export function meanOf(stats: (LessonStat | null)[], key: 'score' | 'independenc
 export type NumberedLesson = ClassLesson & { number: number }
 
 /**
- * Lessons at least one student started, keeping their position in the course as `number`.
- * `isShown` leaves out lessons the class hides: a student in two classes can have progress
- * in a lesson only one of them hides.
+ * One tab of the course page: the lessons of `type`, numbered from 1 in course order the
+ * way that tab numbers them. Web sends lessons in course order.
+ */
+export function lessonsOfType(lessons: readonly ClassLesson[], type: LessonType): NumberedLesson[] {
+  return lessons
+    .filter((lesson) => (lesson.type ?? 'learning') === type)
+    .map((lesson, i) => ({ ...lesson, number: i + 1 }))
+}
+
+/**
+ * Lessons at least one student started, keeping their `number`. `isShown` leaves out
+ * lessons the class hides: a student in two classes can have progress in a lesson only one
+ * of them hides.
  */
 export function activeLessons(
+  lessons: readonly NumberedLesson[],
   progress: ClassProgressResponse,
   isShown: (lessonId: string) => boolean = () => true,
 ): NumberedLesson[] {
-  return progress.lessons
-    .map((lesson, i) => ({ ...lesson, number: i + 1 }))
-    .filter(
-      (lesson) =>
-        isShown(lesson.id) &&
-        progress.students.some((s) => {
-          const status = s.lessons[lesson.id]?.status
-          return status !== undefined && status !== 'not_started'
-        }),
-    )
+  return lessons.filter(
+    (lesson) =>
+      isShown(lesson.id) &&
+      progress.students.some((s) => {
+        const status = s.lessons[lesson.id]?.status
+        return status !== undefined && status !== 'not_started'
+      }),
+  )
 }
 
 /** How many of `lessonIds` the student completed. */

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import {
   filterLessons,
@@ -8,65 +8,82 @@ import {
   type LessonVisibility,
   type VisibilityFilter,
 } from '../lib/lesson-visibility'
-import type { ClassProgressResponse } from '../types/class-progress'
+import type { NumberedLesson } from '../lib/class-metrics'
+import type { ClassProgressResponse, LessonType } from '../types/class-progress'
 
 type Locale = 'en' | 'he'
 
 const COPY = {
   en: {
     intro: (name: ReactNode) => <>Choose which lessons students in {name} can see</>,
-    counter: (shown: number, total: number) => `${shown} of ${total} lessons shown`,
+    counter: {
+      learning: (shown: number, total: number) => `${shown} of ${total} lessons shown`,
+      practice: (shown: number, total: number) => `${shown} of ${total} practice lessons shown`,
+      exam: (shown: number, total: number) => `${shown} of ${total} exams shown`,
+    },
     filterLabel: 'Show',
     filter: { all: 'All', shown: 'Shown', hidden: 'Hidden' },
     search: 'Search lessons',
-    lesson: 'Lesson',
+    lesson: { learning: 'Lesson', practice: 'Practice', exam: 'Exam' },
     chapter: 'Chapter',
     questions: (n: number) => (n === 1 ? '1 question' : `${n} questions`),
     shown: 'Shown to students',
     hidden: 'Hidden',
     toggle: (title: string) => `Show ${title} to students`,
     empty: 'No lessons match your search or filter.',
-    noLessons: 'This class has no published lessons yet.',
+    noLessons: {
+      learning: 'This class has no published lessons yet.',
+      practice: 'This class has no published practice lessons yet.',
+      exam: 'This class has no published exams yet.',
+    },
     saveFailed: (title: ReactNode) => (
       <>The change to {title} wasn&apos;t saved. Please try again.</>
     ),
   },
   he: {
     intro: (name: ReactNode) => <>בחרו אילו שיעורים יוצגו לתלמידי {name}</>,
-    counter: (shown: number, total: number) => `${shown} מתוך ${total} שיעורים מוצגים`,
+    counter: {
+      learning: (shown: number, total: number) => `${shown} מתוך ${total} שיעורים מוצגים`,
+      practice: (shown: number, total: number) => `${shown} מתוך ${total} שיעורי תרגול מוצגים`,
+      exam: (shown: number, total: number) => `${shown} מתוך ${total} בחינות מוצגות`,
+    },
     filterLabel: 'הצגה',
     filter: { all: 'הכל', shown: 'מוצגים', hidden: 'מוסתרים' },
     search: 'חיפוש שיעור',
-    lesson: 'שיעור',
+    lesson: { learning: 'שיעור', practice: 'תרגול', exam: 'בחינה' },
     chapter: 'פרק',
     questions: (n: number) => (n === 1 ? 'שאלה אחת' : `${n} שאלות`),
     shown: 'מוצג לתלמידים',
     hidden: 'מוסתר',
     toggle: (title: string) => `הצגת ${title} לתלמידים`,
     empty: 'אין שיעורים שמתאימים לחיפוש או לסינון.',
-    noLessons: 'לכיתה הזו עוד אין שיעורים שפורסמו.',
+    noLessons: {
+      learning: 'לכיתה הזו עוד אין שיעורים שפורסמו.',
+      practice: 'לכיתה הזו עוד אין שיעורי תרגול שפורסמו.',
+      exam: 'לכיתה הזו עוד אין בחינות שפורסמו.',
+    },
     saveFailed: (title: ReactNode) => <>השינוי בשיעור {title} לא נשמר. נסו שוב.</>,
   },
 } as const
 
 export function LessonsView({
+  lessons,
   locale,
   progress,
+  type,
   visibility,
 }: {
+  // The lessons of the `type` tab, numbered like that tab of the course page.
+  lessons: NumberedLesson[]
   locale: Locale
   progress: ClassProgressResponse
+  type: LessonType
   // Owned by ClassDashboard so the progress view sees toggles made here.
   visibility: LessonVisibility
 }) {
   const copy = COPY[locale]
-  // Web sends lessons in course-page order, so i + 1 is the number students see.
-  const lessons = useMemo(
-    () => progress.lessons.map((lesson, i) => ({ ...lesson, number: i + 1 })),
-    [progress.lessons],
-  )
   const { isShown, toggle, shownCount, failedLessonId } = visibility
-  const titleOf = (l: (typeof lessons)[number]) => l.title || `${copy.lesson} ${l.number}`
+  const titleOf = (l: NumberedLesson) => l.title || `${copy.lesson[type]} ${l.number}`
   const failed = lessons.find((l) => l.id === failedLessonId)
 
   const [filter, setFilter] = useState<VisibilityFilter>('all')
@@ -83,7 +100,7 @@ export function LessonsView({
         {/* bdi keeps a Hebrew class name in the right order inside English text. */}
         <p>{copy.intro(<bdi>{progress.class.name}</bdi>)}</p>
         <span aria-live="polite" className="cd-lv-count">
-          {copy.counter(shownCount, lessons.length)}
+          {copy.counter[type](shownCount, lessons.length)}
         </span>
       </div>
 
@@ -119,7 +136,7 @@ export function LessonsView({
         ) : null}
 
         {lessons.length === 0 ? (
-          <p className="cd-lv-empty">{copy.noLessons}</p>
+          <p className="cd-lv-empty">{copy.noLessons[type]}</p>
         ) : groups.length === 0 ? (
           <p className="cd-lv-empty">{copy.empty}</p>
         ) : (
